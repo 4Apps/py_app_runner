@@ -5,6 +5,8 @@ must act on. Versions missing from the list were never published.
 
 ## Unreleased
 
+## v0.7.5 - 2026-11-29
+
 - Security: an open WebSocket is dropped at its next key recheck once the key's prefix or secret hash was replaced in place; it used to keep the connection as long as the row stayed active
 
 ## v0.7.4 - 2026-11-23
