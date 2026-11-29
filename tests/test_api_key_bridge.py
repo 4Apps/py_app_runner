@@ -6,8 +6,9 @@ import logging
 
 import pytest
 
+from py_app_runner.api_keys.keys import generate_key, hash_secret
 from py_app_runner.request_handler.auth_service import AuthService
-from tests.api_keys_pg import live_bridge, ws_call
+from tests.api_keys_pg import PEPPER, live_bridge, ws_call
 
 # database_wrapper's pool checkout wraps the connection fd in socket.fromfd() and never
 # closes the duplicate; under -W error that ResourceWarning fails the test.
@@ -155,6 +156,20 @@ async def test_websocket_scopes_every_message_and_notices_revocation():
         await bridge.conn.execute("UPDATE api_keys SET disabled_at = now()")
         assert (await ws_call(conn, 5, "reports", "run"))["error"]["code"] == 1401
         assert (await ws_call(conn, 6, "reports", "run"))["error"]["code"] == 1401
+
+        conn.close()
+
+
+async def test_websocket_opened_on_a_key_is_dropped_once_the_key_material_is_replaced():
+    async with live_bridge("par_test_key_ws_replaced") as bridge:
+        conn = await bridge.ws(await bridge.add_key(["reports:run"]))
+        assert (await ws_call(conn, 1, "reports", "run"))["action"] == "run"
+
+        prefix, secret = generate_key()
+        await bridge.conn.execute(
+            "UPDATE api_keys SET key_prefix = %s, secret_hash = %s", (prefix, hash_secret(secret, PEPPER))
+        )
+        assert (await ws_call(conn, 2, "reports", "run"))["error"]["code"] == 1401
 
         conn.close()
 

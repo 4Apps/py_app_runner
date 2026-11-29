@@ -5,6 +5,8 @@ must act on. Versions missing from the list were never published.
 
 ## Unreleased
 
+- Security: an open WebSocket is dropped at its next key recheck once the key's prefix or secret hash was replaced in place; it used to keep the connection as long as the row stayed active
+
 ## v0.7.4 - 2026-11-23
 
 - Postgres-only commands (migrations, api_keys, audit, cron, queue, crypto) accept a callable `password` and pass the database's `kwargs` (hostaddr, sslrootcert...) to the connection

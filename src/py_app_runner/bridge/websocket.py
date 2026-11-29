@@ -180,6 +180,9 @@ class BaseWebSocketHandler(RequestHandlerApiKeys, TornadoWebSocketHandler, WebSo
             self._api_key_user_cache = _UNSET
             if fresh is None:
                 refusal = "API key no longer exists"
+            elif (fresh.key_prefix, fresh.secret_hash) != (record.key_prefix, record.secret_hash):
+                # Same row, new key material: the secret this connection proved is no longer the key.
+                refusal = "API key was replaced"
             else:
                 self._current_api_key = fresh
                 refusal = self.api_key_refusal(fresh)
