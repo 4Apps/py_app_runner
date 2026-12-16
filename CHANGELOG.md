@@ -5,6 +5,8 @@ must act on. Versions missing from the list were never published.
 
 ## Unreleased
 
+## v0.7.6 - 2026-12-16
+
 - Cron: a Postgres restart no longer lets a second copy of a running job start on the same host or container; a host-level `flock` is held beside the advisory lock and inherited by the job, so it also covers a job whose scheduler died (SQLite too)
 - Cron: losing the lock connection no longer fails a finished job's tick or abandons the other jobs of that tick
 - Cron: `cron run` waits up to 45s for an unreachable Postgres instead of dropping that minute's jobs
