@@ -135,7 +135,7 @@ python3 src/app.py cron work                       # the same, looping, for a co
 ```
 
 Each job runs as its own `app.py` process, so a wedged or leaking job takes only itself
-down and `timeout` can kill it. A lock per job (a Postgres advisory lock, or a `flock` on
+down and `timeout` can kill it. A lock per job (a `flock`, plus an advisory lock on Postgres; only the `flock` on
 SQLite) stops a tick from starting a second copy of one still running. There is no run history and no catch-up: a job is due
 when its expression matches the current minute, and a missed minute is missed.
 

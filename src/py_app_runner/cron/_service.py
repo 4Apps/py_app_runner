@@ -1,10 +1,14 @@
 import asyncio
 import contextlib
 import datetime
+import hashlib
 import logging
 import os
 import signal
+import stat
 import sys
+import tempfile
+import time
 from argparse import Namespace
 from collections.abc import AsyncIterator
 from typing import Any
@@ -12,12 +16,24 @@ from typing import Any
 import psycopg
 
 from py_app_runner.cron.commands import Out, cmd_list, cmd_run, cmd_work, select_due
-from py_app_runner.cron.execute import Executor, FileLock, LocalLock, Lock, PgLock, install_shutdown_handlers
+from py_app_runner.cron.execute import (
+    Executor,
+    FileLock,
+    HostAndPgLock,
+    LocalLock,
+    Lock,
+    PgLock,
+    install_shutdown_handlers,
+)
 from py_app_runner.cron.schedule import CronError, Job, current_minute, load_jobs, settings
 from py_app_runner.db_pools import SQLITE, db_driver
 from py_app_runner.migrations._service import connect_kwargs
 from py_app_runner.pybridge import PyBridge
 from py_app_runner.registry import AppRegistry
+
+# Under a minute, so a tick waiting for Postgres gives up before the next one starts.
+CONNECT_PATIENCE = 45.0
+CONNECT_RETRY_DELAY = 2.0
 
 
 def app_argv(args: Namespace) -> list[str]:
@@ -57,7 +73,7 @@ async def init_service(args: Namespace, _pybridge: PyBridge, logger: logging.Log
             # Neither path starts a process, so no lock and no database connection.
             raise SystemExit(await cmd_run(due, _executor(args, LocalLock(), logger), True, logger, out))
 
-        async with _job_lock(_db_config(conf, config, out)) as lock:
+        async with _job_lock(_db_config(conf, config, out), logger) as lock:
             executor = _executor(args, lock, logger)
             install_shutdown_handlers(executor, logger)
             code = await cmd_run(due, executor, False, logger, out)
@@ -95,13 +111,55 @@ def _db_config(conf: dict[str, Any], config: dict[str, Any], out: Out) -> dict[s
 
 
 @contextlib.asynccontextmanager
-async def _job_lock(db_config: dict[str, Any]) -> AsyncIterator[Lock]:
+async def _job_lock(db_config: dict[str, Any], logger: logging.Logger) -> AsyncIterator[Lock]:
     if db_driver(db_config) == SQLITE:
         yield FileLock(str(db_config["database"]))
         return
 
-    async with await psycopg.AsyncConnection.connect(**await connect_kwargs(db_config)) as conn:
-        yield PgLock(conn)
+    async with await _connect(db_config, logger) as conn:
+        pg_lock = PgLock(conn)
+        try:
+            host_lock = FileLock(_host_lock_base(db_config))
+        except OSError as e:
+            logger.warning(f"cron: no host lock, a Postgres restart can let a running job start twice: {e}")
+            yield pg_lock
+            return
+
+        yield HostAndPgLock(host_lock, pg_lock)
+
+
+async def _connect(db_config: dict[str, Any], logger: logging.Logger) -> psycopg.AsyncConnection:
+    """A missed minute is never caught up, so a restarting Postgres is waited for."""
+
+    deadline = time.monotonic() + CONNECT_PATIENCE
+    warned = False
+    while True:
+        try:
+            return await psycopg.AsyncConnection.connect(**await connect_kwargs(db_config))
+        except psycopg.OperationalError as e:
+            if time.monotonic() + CONNECT_RETRY_DELAY > deadline:
+                raise
+
+            if not warned:
+                logger.warning(f"cron: database unreachable, retrying for up to {CONNECT_PATIENCE:.0f}s: {e}")
+                warned = True
+
+        await asyncio.sleep(CONNECT_RETRY_DELAY)
+
+
+def _host_lock_base(db_config: dict[str, Any]) -> str:
+    """One directory per user, because lock files are private to their owner: a root
+    `cron run` would otherwise leave files the app's own user cannot open."""
+
+    uid = os.getuid()
+    directory = os.path.join(tempfile.gettempdir(), f"py_app_runner-{uid}")
+    os.makedirs(directory, mode=0o700, exist_ok=True)
+    info = os.lstat(directory)
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != uid:
+        raise PermissionError(f"{directory} is not a directory owned by uid {uid}")
+
+    database = f"{db_config['hostname']}:{db_config.get('port') or 5432}/{db_config['database']}"
+    return os.path.join(directory, hashlib.sha256(database.encode()).hexdigest()[:16])
 
 
 def _executor(args: Namespace, lock: Lock, logger: logging.Logger) -> Executor:

@@ -380,14 +380,19 @@ python3 src/app.py cron work
 - **Due means "matches this minute"**, evaluated by `cronsim` in the job's zone. There is no
   run history and no catch-up: a minute that was missed is simply missed, exactly as with
   the crontab that calls it. `--job NAME` runs a job now regardless of its schedule.
-- **One lock per job, held by the scheduler for as long as the child runs** - a Postgres
-  advisory lock on `hashtextextended(name, 0x4A0B)` (64-bit, so two names cannot share one),
-  or on a SQLite `db` a `flock` on `<database>.cron-<job>.lock` (`FileLock`; lock files are
-  0600 and never followed through a symlink).
-  A tick that finds the lock taken logs a warning and skips, exit 0 - that is the lock
-  working, not a failure. A scheduler that dies drops the lock with its connection but
-  leaves the child orphaned, so a job must survive that one overlap. `dry-run` and a tick
-  with nothing due open no database connection.
+- **Two locks per job on Postgres, taken host first:** a `flock` under
+  `<tmp>/py_app_runner-<uid>/`, named after the database and job, and an advisory lock on
+  `hashtextextended(name, 0x4A0B)` (64-bit, so two names cannot share one). The advisory lock
+  reaches schedulers on other hosts but is dropped by a Postgres restart; the flock survives
+  that but stops at the host or container. **Do not drop either as redundant.** Only schedulers
+  in different containers or under different users can still overlap, after a restart.
+- On a SQLite `db` there is only the `flock`, on `<database>.cron-<job>.lock`. Lock files are
+  0600 and never followed through a symlink.
+- The job's process inherits the flock, so a job orphaned by a dead scheduler still holds it.
+- A tick that finds the lock taken logs a warning and skips, exit 0 - that is the lock
+  working, not a failure. A lock lost during the run is a warning and leaves the outcome as it
+  was. An unreachable Postgres is retried for 45s, then the minute is missed. `dry-run` and a
+  tick with nothing due open no database connection.
 - Every due job starts at once; `run` returns when the last has ended. Exit `1` if any job
   exited non-zero or was killed for its `timeout` (SIGTERM, then SIGKILL after 10s), `2`
   for a config error or an unknown `--job`. SIGTERM to the scheduler is forwarded to the

@@ -34,12 +34,14 @@ class Lock(Protocol):
 
     async def release(self, name: str) -> None: ...
 
+    def inheritable(self, name: str) -> tuple[int, ...]:
+        """File descriptors the job's process must inherit to keep holding the lock itself."""
+        ...
+
 
 class PgLock:
-    """Session-level advisory lock, so a scheduler that dies drops its locks with the
-    connection. The child it was waiting on is orphaned rather than killed, which is why
-    the next tick may still find the job running - the job itself has to be safe to
-    overlap in that one case."""
+    """Session-level advisory lock. It reaches every scheduler on the database, but lasts only
+    as long as the connection: a Postgres restart drops it while the job is still running."""
 
     def __init__(self, conn: psycopg.AsyncConnection) -> None:
         self._conn = conn
@@ -55,13 +57,16 @@ class PgLock:
         async with self._conn.cursor() as cur:
             await cur.execute("SELECT pg_advisory_unlock(hashtextextended(%s, %s))", (name, ADVISORY_NAMESPACE))
 
+    def inheritable(self, name: str) -> tuple[int, ...]:
+        return ()
+
 
 class FileLock:
-    """A flock per job beside the SQLite database. Like the advisory lock, it goes with a
-    scheduler that dies, and the orphaned child is not covered by it."""
+    """A flock per job, on files named after `base`. The job's process inherits it, so a job
+    that outlives its scheduler still holds the lock."""
 
-    def __init__(self, database: str) -> None:
-        self._database = database
+    def __init__(self, base: str) -> None:
+        self._base = base
         self._held: dict[str, int] = {}
 
     def path(self, name: str) -> str:
@@ -69,7 +74,7 @@ class FileLock:
         if safe != name:
             # Two names that differ only in replaced characters must not share a lock.
             safe += "-" + hashlib.sha256(name.encode()).hexdigest()[:8]
-        return f"{self._database}.cron-{safe}.lock"
+        return f"{self._base}.cron-{safe}.lock"
 
     async def acquire(self, name: str) -> bool:
         fd = file_lock.try_lock(self.path(name))
@@ -83,6 +88,41 @@ class FileLock:
         fd = self._held.pop(name, None)
         if fd is not None:
             file_lock.unlock(fd)
+
+    def inheritable(self, name: str) -> tuple[int, ...]:
+        fd = self._held.get(name)
+        return () if fd is None else (fd,)
+
+
+class HostAndPgLock:
+    """Both locks at once: the flock survives a Postgres restart but stops at the host (or
+    container), the advisory lock reaches other hosts but not past a restart."""
+
+    def __init__(self, host: FileLock, pg: PgLock) -> None:
+        self._host = host
+        self._pg = pg
+
+    async def acquire(self, name: str) -> bool:
+        if not await self._host.acquire(name):
+            return False
+
+        acquired = False
+        try:
+            acquired = await self._pg.acquire(name)
+        finally:
+            if not acquired:
+                await self._host.release(name)
+
+        return acquired
+
+    async def release(self, name: str) -> None:
+        try:
+            await self._pg.release(name)
+        finally:
+            await self._host.release(name)
+
+    def inheritable(self, name: str) -> tuple[int, ...]:
+        return self._host.inheritable(name)
 
 
 class LocalLock:
@@ -100,6 +140,9 @@ class LocalLock:
 
     async def release(self, name: str) -> None:
         self._held.discard(name)
+
+    def inheritable(self, name: str) -> tuple[int, ...]:
+        return ()
 
 
 @dataclass
@@ -134,14 +177,24 @@ class Executor:
         return list(await asyncio.gather(*(self._run_one(job) for job in jobs)))
 
     async def _run_one(self, job: Job) -> Outcome:
-        if not await self._lock.acquire(job.name):
+        # run() gathers the jobs, so an exception escaping here would abandon the other ones.
+        try:
+            acquired = await self._lock.acquire(job.name)
+        except Exception as e:
+            self._logger.error(f"cron: {job.name} not started, its lock could not be taken: {e}")
+            return Outcome(job, "failed")
+
+        if not acquired:
             self._logger.warning(f"cron: {job.name} skipped, the previous run is still active")
             return Outcome(job, "skipped")
 
         try:
             return await self._spawn(job)
         finally:
-            await self._lock.release(job.name)
+            try:
+                await self._lock.release(job.name)
+            except Exception as e:
+                self._logger.warning(f"cron: {job.name} lost its lock during the run: {e}")
 
     async def _spawn(self, job: Job) -> Outcome:
         argv = self._launch(job)
@@ -149,7 +202,7 @@ class Executor:
         self._logger.info(f"cron: {job.name} started")
 
         try:
-            proc = await asyncio.create_subprocess_exec(*argv)
+            proc = await asyncio.create_subprocess_exec(*argv, pass_fds=self._lock.inheritable(job.name))
         except OSError as e:
             self._logger.error(f"cron: {job.name} could not start: {e}")
             return Outcome(job, "failed")

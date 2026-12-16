@@ -1,4 +1,5 @@
-"""flock-based locks, for a database with no advisory locks of its own (SQLite).
+"""flock-based locks: for SQLite, which has no advisory locks, and for cron jobs, whose lock
+has to outlive a database connection.
 
 The kernel releases a flock when the holding process dies, which is the property the
 Postgres advisory locks are used for. Lock files are never deleted: unlinking one while

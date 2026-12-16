@@ -5,6 +5,10 @@ must act on. Versions missing from the list were never published.
 
 ## Unreleased
 
+- Cron: a Postgres restart no longer lets a second copy of a running job start on the same host or container; a host-level `flock` is held beside the advisory lock and inherited by the job, so it also covers a job whose scheduler died (SQLite too)
+- Cron: losing the lock connection no longer fails a finished job's tick or abandons the other jobs of that tick
+- Cron: `cron run` waits up to 45s for an unreachable Postgres instead of dropping that minute's jobs
+
 ## v0.7.5 - 2026-11-29
 
 - Security: an open WebSocket is dropped at its next key recheck once the key's prefix or secret hash was replaced in place; it used to keep the connection as long as the row stayed active
