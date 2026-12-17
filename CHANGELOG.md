@@ -5,6 +5,8 @@ must act on. Versions missing from the list were never published.
 
 ## Unreleased
 
+## v0.7.7 - 2026-12-18
+
 - Dependencies: every runtime dependency except `cryptography` is capped below its next major (`tornado < 7`, `redis < 9`, `psycopg < 4`, `pyjwt < 3`, ...), so a pinned release stays installable when one ships a breaking major
 
 ## v0.7.6 - 2026-12-16
