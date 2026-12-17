@@ -21,9 +21,13 @@ pyrefly check ./src/
 Postgres and Redis are test dependencies, not runtime ones. An unreachable server is a test
 **failure**, not a skip; `ALLOW_PG_SKIP` / `ALLOW_REDIS_SKIP` opt into skipping on a bare checkout.
 
-`pyproject.toml` holds floors for runtime dependencies (a cap only for a known breaking major -
-an upper bound there binds every downstream project) and minor pins for dev tools. Nothing pins
-the rest, so CI and a fresh image test the newest releases; rebuild the image to match CI.
+`pyproject.toml` holds a floor and a cap below the next major for each runtime dependency, and
+minor pins for dev tools. A published release keeps its requirements for good, so the cap is
+what keeps a project pinned to an old release installable once a dependency ships a breaking
+major (`sentry-sdk` 3 dropped `sentry_sdk.scrubber`; every release before 0.7.0 fails to import
+on it). Raise a cap when the new major passes the suite. `cryptography` stays uncapped, and a
+0.x dependency (`uvloop`, `msgspec`) can still break in a minor. Within the caps CI and a fresh
+image test the newest releases; rebuild the image to match CI.
 
 ## Changelog
 

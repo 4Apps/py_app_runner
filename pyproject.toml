@@ -43,27 +43,28 @@ classifiers = [
     "Typing :: Typed",
 ]
 
-# Floors only, plus a cap where a breaking major is known: an upper bound here binds every
-# project installing this package.
+# A floor and a cap below the next major. A published release keeps its requirements for
+# good, so without the cap a project pinned to it breaks on a fresh install the day a
+# dependency ships a breaking major. Raise a cap once the new major passes the suite.
 dependencies = [
     # Floors exclude releases with published security advisories, lacking Python 3.13 wheels
     # (uvloop, msgspec) or lacking an API used here (sentry-sdk get_isolation_scope)
     "sentry-sdk >= 2.12.0, < 3",
-    "python-dotenv >= 1.2.2",
-    "uvloop >= 0.21.0",
-    "msgspec >= 0.19.0",
-    "msgpack >= 1.2.4",
-    "tornado >= 6.5.9",
+    "python-dotenv >= 1.2.2, < 2",
+    "uvloop >= 0.21.0, < 1",
+    "msgspec >= 0.19.0, < 1",
+    "msgpack >= 1.2.4, < 2",
+    "tornado >= 6.5.9, < 7",
     # The extras pull the base package in, so one pin rather than three that must be kept
     # in lockstep. 0.3.146 is the first MIT release - 0.2.38 and earlier are GPL-3.0.
     "database_wrapper[pgsql,redis,sqlite] == 0.4.1",
     # Used directly by py_app_runner.migrations, not only through database_wrapper, so the
     # floor is declared here rather than inherited. Matches database_wrapper_pgsql 0.3.146's
     # own psycopg[binary]/psycopg[pool] >= 3.2.0.
-    "psycopg >= 3.2.0",
-    "psycopg[pool] >= 3.2.0",
-    "redis >= 4.5.4",
-    "pyjwt >= 2.15.0",
+    "psycopg >= 3.2.0, < 4",
+    "psycopg[pool] >= 3.2.0, < 4",
+    "redis >= 4.5.4, < 9",
+    "pyjwt >= 2.15.0, < 3",
 ]
 
 # A service that is not in SERVICES is never imported, so its library need not be installed.
@@ -72,12 +73,13 @@ dependencies = [
 crypto = [
     # AES-256-GCM. 44 added XChaCha20Poly1305, the obvious alternative if AES-GCM's 96-bit
     # nonce ever becomes uncomfortable; 50.0.0 excludes releases with published advisories.
+    # Uncapped: a new major every few months, mostly security updates, over a stable API.
     "cryptography >= 50.0.0",
-    "bcrypt >= 4.2.0",
+    "bcrypt >= 4.2.0, < 6",
 ]
 cron = [
     # Cron expression matching. Zero dependencies, DST-aware.
-    "cronsim >= 2.6",
+    "cronsim >= 2.6, < 3",
 ]
 all = ["py_app_runner[crypto,cron]"]
 # Minor-pinned: a new ruff or pyrefly minor changes what fails the build

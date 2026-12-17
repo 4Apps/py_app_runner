@@ -5,6 +5,8 @@ must act on. Versions missing from the list were never published.
 
 ## Unreleased
 
+- Dependencies: every runtime dependency except `cryptography` is capped below its next major (`tornado < 7`, `redis < 9`, `psycopg < 4`, `pyjwt < 3`, ...), so a pinned release stays installable when one ships a breaking major
+
 ## v0.7.6 - 2026-12-16
 
 - Cron: a Postgres restart no longer lets a second copy of a running job start on the same host or container; a host-level `flock` is held beside the advisory lock and inherited by the job, so it also covers a job whose scheduler died (SQLite too)
