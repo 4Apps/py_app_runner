@@ -119,6 +119,12 @@ class WbConnectionManager:
             await self.cache_db.close()
 
     async def read_stream_data(self, stream_name: str) -> Any:
+        # "$" means "now" anew on every XREAD, so entries added between two polls would be
+        # skipped for as long as nothing has been read. Pin it to a real id once.
+        if self.stream_last_id == "$":
+            newest = await self.cache_db.connection.xrevrange(stream_name, count=1)
+            self.stream_last_id = str(newest[0][0]) if newest else "0-0"
+
         self.logger.debug(f"Reading stream data after {self.stream_last_id}")
         return await self.cache_db.connection.xread(
             streams={stream_name: self.stream_last_id},

@@ -2,10 +2,13 @@ import asyncio
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
+import redis.asyncio as redis
+
 from py_app_runner.registry import AppRegistry
 from py_app_runner.wbcm.device_connections import DeviceConnections
 from py_app_runner.wbcm.factory import UserConnections
 from py_app_runner.wbcm.wb_connection_manager import WbConnectionManager
+from tests.redis_harness import REDIS_HOST, REDIS_PORT, redis_for
 
 TEST_STREAM = "test:socket_messages"
 
@@ -126,6 +129,7 @@ class TestStreamFanOut:
     def _fake_cache_db(self, entries: list[tuple[str, dict[str, Any]]]) -> MagicMock:
         cache_db = MagicMock()
         cache_db.connection.xread = AsyncMock(return_value={TEST_STREAM: [entries]})
+        cache_db.connection.xrevrange = AsyncMock(return_value=[])
         return cache_db
 
     def test_all_managers_receive_every_message(self):
@@ -159,6 +163,24 @@ class TestStreamFanOut:
         assert cm.stream_last_id == "$"
         asyncio.run(cm.process_messages())
         assert cm.stream_last_id == "1-2"
+
+    async def test_a_message_between_the_first_two_polls_is_delivered(self):
+        configure_registry()
+        # RESP3 like RedisDbAsync: its XREAD answers with a dict, RESP2 with a list.
+        resp3 = redis.Redis(host=REDIS_HOST, port=REDIS_PORT, db=7, protocol=3, decode_responses=True)
+        async with redis_for(database=7), resp3 as con:
+            entry = {"service": "s", "type": "t", "data": "{}", "user_id": "1", "source_uid": "src"}
+            await con.xadd(TEST_STREAM, {**entry, "n": "before start"})
+
+            cm = WbConnectionManager(cache_db=MagicMock(connection=con))
+            delivered: list[str] = []
+            cm.work = lambda message_data: delivered.append(message_data["n"]) is None  # type: ignore[assignment]
+
+            await cm.process_messages()
+            await con.xadd(TEST_STREAM, {**entry, "n": "between polls"})
+            await cm.process_messages()
+
+        assert delivered == ["between polls"]
 
 
 class TestReAuthRebinding:
@@ -277,6 +299,7 @@ class TestPoisonMessages:
         ]
         cache_db = MagicMock()
         cache_db.connection.xread = AsyncMock(return_value={TEST_STREAM: [entries]})
+        cache_db.connection.xrevrange = AsyncMock(return_value=[])
         cm = WbConnectionManager(cache_db=cache_db)
 
         def explode(message_data: Any) -> bool:
