@@ -5,6 +5,8 @@ must act on. Versions missing from the list were never published.
 
 ## Unreleased
 
+## v0.7.8 - 2026-12-27
+
 - WebSocket: after a start, messages published between two polls of the Redis stream are no longer lost; they were until the first message had been read, so the first relay after a restart could go missing
 
 ## v0.7.7 - 2026-12-18
