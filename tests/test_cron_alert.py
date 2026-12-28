@@ -83,4 +83,6 @@ async def test_webhook_gets_a_discord_message_and_a_dead_one_is_only_logged(capl
         server.stop()
 
     assert received == [{"content": "cron job **lad-sync** on appong bg exited with 1 after 33s"}]
-    assert "could not send the failure alert for lad-sync" in caplog.text
+    # tornado's own access log names the path; the alert's warning must not.
+    warnings = [r.getMessage() for r in caplog.records if r.name == "test"]
+    assert warnings == ["cron: could not send the failure alert for lad-sync: HTTPClientError 404"]
