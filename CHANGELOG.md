@@ -5,6 +5,8 @@ must act on. Versions missing from the list were never published.
 
 ## Unreleased
 
+- Cron: a failed, timed-out or unstartable job posts a message to the Discord webhook in `config["cron"]["alert"]["webhook"]` (`CRON_ALERT_WEBHOOK`); unset, nothing changes
+
 ## v0.7.8 - 2026-12-27
 
 - WebSocket: after a start, messages published between two polls of the Redis stream are no longer lost; they were until the first message had been read, so the first relay after a restart could go missing

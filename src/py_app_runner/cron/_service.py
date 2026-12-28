@@ -15,8 +15,10 @@ from typing import Any
 
 import psycopg
 
+from py_app_runner.cron.alert import webhook_alert
 from py_app_runner.cron.commands import Out, cmd_list, cmd_run, cmd_work, select_due
 from py_app_runner.cron.execute import (
+    Alert,
     Executor,
     FileLock,
     HostAndPgLock,
@@ -74,7 +76,7 @@ async def init_service(args: Namespace, _pybridge: PyBridge, logger: logging.Log
             raise SystemExit(await cmd_run(due, _executor(args, LocalLock(), logger), True, logger, out))
 
         async with _job_lock(_db_config(conf, config, out), logger) as lock:
-            executor = _executor(args, lock, logger)
+            executor = _executor(args, lock, logger, webhook_alert(conf, logger))
             install_shutdown_handlers(executor, logger)
             code = await cmd_run(due, executor, False, logger, out)
 
@@ -162,13 +164,13 @@ def _host_lock_base(db_config: dict[str, Any]) -> str:
     return os.path.join(directory, hashlib.sha256(database.encode()).hexdigest()[:16])
 
 
-def _executor(args: Namespace, lock: Lock, logger: logging.Logger) -> Executor:
+def _executor(args: Namespace, lock: Lock, logger: logging.Logger, alert: Alert | None = None) -> Executor:
     base = app_argv(args)
 
     def launch(job: Job) -> list[str]:
         return [*base, *job.command]
 
-    return Executor(launch, lock, logger)
+    return Executor(launch, lock, logger, alert)
 
 
 async def _work(args: Namespace, logger: logging.Logger) -> int:

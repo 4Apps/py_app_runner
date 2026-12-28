@@ -139,6 +139,12 @@ down and `timeout` can kill it. A lock per job (a `flock`, plus an advisory lock
 SQLite) stops a tick from starting a second copy of one still running. There is no run history and no catch-up: a job is due
 when its expression matches the current minute, and a missed minute is missed.
 
+A job that fails, times out or cannot start posts one message to a Discord webhook when
+`config["cron"]["alert"]["webhook"]` is set - `CRON_ALERT_WEBHOOK` in `.env` for any app whose
+defaults have a `cron` key. `CRON_ALERT_NAME` names the sender in it (default: the hostname, a
+container id under Docker). Jobs stopped with the scheduler alert nothing, and a webhook that is
+down is only logged. There is no deduplication: an hourly job that keeps failing alerts hourly.
+
 ## API keys
 
 With `api_key_use_db=True`, keys live in the `api_keys` table and carry abilities
