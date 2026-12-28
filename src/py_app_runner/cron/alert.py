@@ -11,7 +11,7 @@ import logging
 import socket
 from typing import Any
 
-from tornado.httpclient import AsyncHTTPClient, HTTPRequest
+from tornado.httpclient import AsyncHTTPClient, HTTPClientError, HTTPRequest
 
 from py_app_runner.cron.execute import Alert, Outcome
 
@@ -52,7 +52,9 @@ def webhook_alert(conf: dict[str, Any], logger: logging.Logger) -> Alert | None:
         try:
             await AsyncHTTPClient().fetch(request)
         except Exception as e:
-            # The URL carries the webhook's token, so it stays out of the log.
-            logger.warning(f"cron: could not send the failure alert for {outcome.job.name}: {type(e).__name__}: {e}")
+            # The URL carries the webhook's token and an exception's text can quote it, so
+            # only the error's type and HTTP status are logged.
+            status = f" {e.code}" if isinstance(e, HTTPClientError) else ""
+            logger.warning(f"cron: could not send the failure alert for {outcome.job.name}: {type(e).__name__}{status}")
 
     return send
