@@ -12,7 +12,7 @@ import logging
 import re
 import signal
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -153,11 +153,15 @@ class Outcome:
     seconds: float = 0.0
 
 
+Alert = Callable[[Outcome], Awaitable[None]]
+
+
 class Executor:
-    def __init__(self, launch: Launch, lock: Lock, logger: logging.Logger) -> None:
+    def __init__(self, launch: Launch, lock: Lock, logger: logging.Logger, alert: Alert | None = None) -> None:
         self._launch = launch
         self._lock = lock
         self._logger = logger
+        self._alert = alert
         self._children: dict[str, asyncio.subprocess.Process] = {}
         self._stopping = False
 
@@ -177,6 +181,17 @@ class Executor:
         return list(await asyncio.gather(*(self._run_one(job) for job in jobs)))
 
     async def _run_one(self, job: Job) -> Outcome:
+        outcome = await self._locked_run(job)
+        # A job stopped along with its scheduler (a deploy, a restart) has not failed on its own.
+        if self._alert is not None and outcome.status in ("failed", "timeout") and not self._stopping:
+            try:
+                await self._alert(outcome)
+            except Exception as e:
+                self._logger.warning(f"cron: failure alert for {job.name} raised: {e}")
+
+        return outcome
+
+    async def _locked_run(self, job: Job) -> Outcome:
         # run() gathers the jobs, so an exception escaping here would abandon the other ones.
         try:
             acquired = await self._lock.acquire(job.name)
