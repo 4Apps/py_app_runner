@@ -5,6 +5,8 @@ must act on. Versions missing from the list were never published.
 
 ## Unreleased
 
+## v0.7.9 - 2026-12-29
+
 - Cron: a failed, timed-out or unstartable job posts a message to the Discord webhook in `config["cron"]["alert"]["webhook"]` (`CRON_ALERT_WEBHOOK`); unset, nothing changes
 
 ## v0.7.8 - 2026-12-27
